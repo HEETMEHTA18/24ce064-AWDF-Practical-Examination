@@ -1,0 +1,695 @@
+{
+  "info": {
+    "_postman_id": "71e66bcc-7c88-4bc7-a352-24ce064000a1",
+    "name": "SwiftParcel Set A - API Verification",
+    "description": "Ordered Postman API checks for the SwiftParcel practical. Run against a disposable MongoDB database seeded with `npm run seed`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5001/api/v1" },
+    { "key": "testEmail", "value": "" },
+    { "key": "secondEmail", "value": "" },
+    { "key": "customerToken", "value": "" },
+    { "key": "agentToken", "value": "" },
+    { "key": "secondCustomerToken", "value": "" },
+    { "key": "hubId", "value": "" },
+    { "key": "closedHubId", "value": "" },
+    { "key": "parcelId", "value": "" },
+    { "key": "statusParcelId", "value": "" },
+    { "key": "cacheMissTimes", "value": "[]" },
+    { "key": "cacheHitTimes", "value": "[]" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (pm.info.requestName === '1. Register customer (role must remain customer)') {",
+          "  const runId = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;",
+          "  pm.collectionVariables.set('testEmail', `postman.customer.${runId}@example.com`);",
+          "  pm.collectionVariables.set('secondEmail', `postman.owner.${runId}@example.com`);",
+          "  pm.collectionVariables.set('customerToken', '');",
+          "  pm.collectionVariables.set('secondCustomerToken', '');",
+          "  pm.collectionVariables.set('agentToken', '');",
+          "  pm.collectionVariables.set('hubId', '');",
+          "  pm.collectionVariables.set('closedHubId', '');",
+          "  pm.collectionVariables.set('parcelId', '');",
+          "  pm.collectionVariables.set('statusParcelId', '');",
+          "  pm.collectionVariables.set('cacheMissTimes', '[]');",
+          "  pm.collectionVariables.set('cacheHitTimes', '[]');",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Register customer (role must remain customer)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Postman Customer\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"postman-test-pass-123\",\n  \"phone\": \"9876543210\",\n  \"role\": \"agent\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/register"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('register returns 201', () => pm.response.to.have.status(201));",
+            "const body = pm.response.json();",
+            "pm.test('registration cannot assign agent role and returns no password', () => {",
+            "  pm.expect(body.data.role).to.eql('customer');",
+            "  pm.expect(body.data).not.to.have.property('password');",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "2. Duplicate registration returns 409",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Duplicate Customer\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"postman-test-pass-123\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/register"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": ["pm.test('duplicate email returns 409 JSON', () => { pm.response.to.have.status(409); pm.expect(pm.response.json().success).to.eql(false); });"]
+        }
+      }]
+    },
+    {
+      "name": "3. Login registered customer",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"postman-test-pass-123\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/login"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('customer login returns 200', () => pm.response.to.have.status(200));",
+            "const body = pm.response.json();",
+            "pm.expect(body.data.role).to.eql('customer');",
+            "pm.expect(body.data.token).to.be.a('string').and.not.empty;",
+            "pm.expect(body.data.customer).not.to.have.property('password');",
+            "pm.collectionVariables.set('customerToken', body.data.token);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "4. Invalid password returns 401",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"incorrect-password\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/login"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": ["pm.test('invalid credentials return 401 without a stack', () => { pm.response.to.have.status(401); pm.expect(pm.response.json().success).to.eql(false); pm.expect(pm.response.text()).not.to.include('stack'); });"]
+        }
+      }]
+    },
+    {
+      "name": "5. Register second customer for owner check",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Postman Other Customer\",\n  \"email\": \"{{secondEmail}}\",\n  \"password\": \"postman-test-pass-123\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/register"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": ["pm.test('second customer registered', () => { pm.response.to.have.status(201); pm.expect(pm.response.json().data.role).to.eql('customer'); });"]
+        }
+      }]
+    },
+    {
+      "name": "6. Login second customer",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{secondEmail}}\",\n  \"password\": \"postman-test-pass-123\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/login"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('second customer login succeeds', () => pm.response.to.have.status(200));",
+            "pm.collectionVariables.set('secondCustomerToken', pm.response.json().data.token);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "7. Login seeded agent",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"agent@swiftparcel.local\",\n  \"password\": \"agent123\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/login"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('seeded agent login succeeds', () => pm.response.to.have.status(200));",
+            "const body = pm.response.json();",
+            "pm.expect(body.data.role).to.eql('agent');",
+            "pm.collectionVariables.set('agentToken', body.data.token);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "8. List hubs - cache MISS (sample 1)",
+      "request": { "method": "GET", "url": "{{baseUrl}}/hubs" },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('first hub list is cache MISS', () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('X-Cache')).to.eql('MISS'); });",
+            "const hubs = pm.response.json().data;",
+            "pm.expect(hubs.length).to.be.at.least(3);",
+            "const open = hubs.find((hub) => hub.isOperational);",
+            "const closed = hubs.find((hub) => !hub.isOperational);",
+            "pm.expect(open, 'seed at least one operational hub').to.exist;",
+            "pm.expect(closed, 'seed at least one closed hub').to.exist;",
+            "pm.collectionVariables.set('hubId', open._id);",
+            "pm.collectionVariables.set('closedHubId', closed._id);",
+            "pm.collectionVariables.set('cacheMissTimes', JSON.stringify([pm.response.responseTime]));"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "9. List hubs - cache HIT (sample 1)",
+      "request": { "method": "GET", "url": "{{baseUrl}}/hubs" },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('second hub list is cache HIT', () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('X-Cache')).to.eql('HIT'); });",
+            "pm.collectionVariables.set('cacheHitTimes', JSON.stringify([pm.response.responseTime]));"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "10. Protected parcels rejects missing token",
+      "request": { "method": "GET", "url": "{{baseUrl}}/parcels/my" },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": ["pm.test('missing token returns 401 structured JSON', () => { pm.response.to.have.status(401); pm.expect(pm.response.json().success).to.eql(false); });"]
+        }
+      }]
+    },
+    {
+      "name": "10b. Protected parcels rejects invalid token",
+      "request": {
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "not-a-valid-jwt", "type": "string" }] },
+        "method": "GET",
+        "url": "{{baseUrl}}/parcels/my"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": ["pm.test('invalid token returns 401 structured JSON', () => { pm.response.to.have.status(401); pm.expect(pm.response.json().success).to.eql(false); });"]
+        }
+      }]
+    },
+    {
+      "name": "11. Customer cannot toggle a hub (403)",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "url": "{{baseUrl}}/hubs/{{hubId}}"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": ["pm.test('customer role is forbidden', () => { pm.response.to.have.status(403); pm.expect(pm.response.json().success).to.eql(false); });"]
+        }
+      }]
+    },
+    {
+      "name": "12. Agent toggles hub - invalidates cache",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{agentToken}}", "type": "string" }] },
+        "url": "{{baseUrl}}/hubs/{{hubId}}"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": ["pm.test('agent can toggle hub', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.isOperational).to.eql(false); });"]
+        }
+      }]
+    },
+    {
+      "name": "13. List hubs - invalidation MISS (sample 2)",
+      "request": { "method": "GET", "url": "{{baseUrl}}/hubs" },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('hub toggle invalidates cache', () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('X-Cache')).to.eql('MISS'); });",
+            "const times = JSON.parse(pm.collectionVariables.get('cacheMissTimes') || '[]'); times.push(pm.response.responseTime); pm.collectionVariables.set('cacheMissTimes', JSON.stringify(times));"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "14. List hubs - cache HIT (sample 2)",
+      "request": { "method": "GET", "url": "{{baseUrl}}/hubs" },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('hub list after invalidation is cached', () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('X-Cache')).to.eql('HIT'); });",
+            "const times = JSON.parse(pm.collectionVariables.get('cacheHitTimes') || '[]'); times.push(pm.response.responseTime); pm.collectionVariables.set('cacheHitTimes', JSON.stringify(times));"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "15. Agent restores hub operational state",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{agentToken}}", "type": "string" }] },
+        "url": "{{baseUrl}}/hubs/{{hubId}}"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": ["pm.test('hub operational state restored', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.isOperational).to.eql(true); });"]
+        }
+      }]
+    },
+    {
+      "name": "16. List hubs - invalidation MISS (sample 3)",
+      "request": { "method": "GET", "url": "{{baseUrl}}/hubs" },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('restoring hub invalidates cache', () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('X-Cache')).to.eql('MISS'); });",
+            "const times = JSON.parse(pm.collectionVariables.get('cacheMissTimes') || '[]'); times.push(pm.response.responseTime); pm.collectionVariables.set('cacheMissTimes', JSON.stringify(times));"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "17. List hubs - cache HIT (sample 3) and summarize timing",
+      "request": { "method": "GET", "url": "{{baseUrl}}/hubs" },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('third cache HIT sample', () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('X-Cache')).to.eql('HIT'); });",
+            "const times = JSON.parse(pm.collectionVariables.get('cacheHitTimes') || '[]'); times.push(pm.response.responseTime); pm.collectionVariables.set('cacheHitTimes', JSON.stringify(times));",
+            "const misses = JSON.parse(pm.collectionVariables.get('cacheMissTimes') || '[]');",
+            "const hits = JSON.parse(pm.collectionVariables.get('cacheHitTimes') || '[]');",
+            "const avg = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;",
+            "console.log('Hub cache timings (ms):', { misses, hits, averageMiss: avg(misses), averageHit: avg(hits) });"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "18. Booking rejects missing token",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"originHubId\":\"{{hubId}}\",\"destinationCity\":\"Surat\",\"weightKg\":2,\"serviceType\":\"express\"}" },
+        "url": "{{baseUrl}}/parcels"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('booking requires authentication', () => pm.response.to.have.status(401));"] }
+      }]
+    },
+    {
+      "name": "19. Invalid destination rejected before DB work",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"originHubId\":\"{{hubId}}\",\"destinationCity\":\"  \",\"weightKg\":2,\"serviceType\":\"express\"}" },
+        "url": "{{baseUrl}}/parcels"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('blank destination returns 400 JSON', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().success).to.eql(false); });"] }
+      }]
+    },
+    {
+      "name": "20. Invalid parcel weight rejected",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"originHubId\":\"{{hubId}}\",\"destinationCity\":\"Surat\",\"weightKg\":31,\"serviceType\":\"standard\"}" },
+        "url": "{{baseUrl}}/parcels"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('weight over 30 kg returns 400', () => pm.response.to.have.status(400));"] }
+      }]
+    },
+    {
+      "name": "21. Invalid service type rejected",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"originHubId\":\"{{hubId}}\",\"destinationCity\":\"Surat\",\"weightKg\":2,\"serviceType\":\"overnight\"}" },
+        "url": "{{baseUrl}}/parcels"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('unsupported service type returns 400', () => pm.response.to.have.status(400));"] }
+      }]
+    },
+    {
+      "name": "22. Non-operational hub rejected",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"originHubId\":\"{{closedHubId}}\",\"destinationCity\":\"Surat\",\"weightKg\":2,\"serviceType\":\"standard\"}" },
+        "url": "{{baseUrl}}/parcels"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('closed hub cannot be used for booking', () => pm.response.to.have.status(400));"] }
+      }]
+    },
+    {
+      "name": "23. Missing origin hub rejected",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"originHubId\":\"507f1f77bcf86cd799439011\",\"destinationCity\":\"Surat\",\"weightKg\":2,\"serviceType\":\"standard\"}" },
+        "url": "{{baseUrl}}/parcels"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('unknown origin hub returns 400', () => pm.response.to.have.status(400));"] }
+      }]
+    },
+    {
+      "name": "24. Book express parcel - server computes charge and saves data",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"originHubId\":\"{{hubId}}\",\"destinationCity\":\"Ahmedabad\",\"weightKg\":2,\"serviceType\":\"express\",\"charge\":1}" },
+        "url": "{{baseUrl}}/parcels"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('parcel saved with 201 and server charge', () => {",
+            "  pm.response.to.have.status(201);",
+            "  const parcel = pm.response.json().data;",
+            "  pm.expect(parcel.charge).to.eql(135);",
+            "  pm.expect(parcel.status).to.eql('booked');",
+            "  pm.expect(parcel.trackingId).to.match(/^SP\\d+$/);",
+            "  pm.expect(parcel.originHubId).to.have.property('name');",
+            "  pm.expect(parcel.originHubId).to.have.property('city');",
+            "  pm.collectionVariables.set('parcelId', parcel._id);",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "25. Other customer cannot cancel parcel",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{secondCustomerToken}}", "type": "string" }] },
+        "url": "{{baseUrl}}/parcels/{{parcelId}}/cancel"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('non-owner cancellation returns 403', () => pm.response.to.have.status(403));"] }
+      }]
+    },
+    {
+      "name": "26. My parcels returns owned data and populated hub",
+      "request": {
+        "method": "GET",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "url": "{{baseUrl}}/parcels/my"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('my parcels lists the saved parcel', () => {",
+            "  pm.response.to.have.status(200);",
+            "  const parcels = pm.response.json().data;",
+            "  pm.expect(parcels.some((parcel) => parcel._id === pm.collectionVariables.get('parcelId'))).to.eql(true);",
+            "  pm.expect(parcels[0].originHubId).to.have.property('name');",
+            "  if (parcels.length > 1) pm.expect(new Date(parcels[0].createdAt).getTime()).to.be.at.least(new Date(parcels[1].createdAt).getTime());",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "27. Owner cancels booked parcel",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "url": "{{baseUrl}}/parcels/{{parcelId}}/cancel"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('owner cancellation succeeds', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.status).to.eql('cancelled'); });"] }
+      }]
+    },
+    {
+      "name": "28. Already cancelled parcel cannot be cancelled again",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "url": "{{baseUrl}}/parcels/{{parcelId}}/cancel"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('repeat cancellation returns 400', () => pm.response.to.have.status(400));"] }
+      }]
+    },
+    {
+      "name": "29. Book standard parcel for forward status lifecycle",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"originHubId\":\"{{hubId}}\",\"destinationCity\":\"Vadodara\",\"weightKg\":1,\"serviceType\":\"standard\"}" },
+        "url": "{{baseUrl}}/parcels"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('second parcel is booked for status flow', () => {",
+            "  pm.response.to.have.status(201);",
+            "  const parcel = pm.response.json().data;",
+            "  pm.expect(parcel.charge).to.eql(70);",
+            "  pm.collectionVariables.set('statusParcelId', parcel._id);",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "30. Agent status endpoint rejects missing token",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"status\":\"in-transit\"}" },
+        "url": "{{baseUrl}}/parcels/{{statusParcelId}}/status"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('missing token returns 401', () => pm.response.to.have.status(401));"] }
+      }]
+    },
+    {
+      "name": "31. Customer cannot change parcel status",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"status\":\"in-transit\"}" },
+        "url": "{{baseUrl}}/parcels/{{statusParcelId}}/status"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('customer role returns 403', () => pm.response.to.have.status(403));"] }
+      }]
+    },
+    {
+      "name": "32. Skipped parcel status rejected",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{agentToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"status\":\"delivered\"}" },
+        "url": "{{baseUrl}}/parcels/{{statusParcelId}}/status"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('skipped status returns 400', () => pm.response.to.have.status(400));"] }
+      }]
+    },
+    {
+      "name": "33. Advance parcel to in-transit",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{agentToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"status\":\"in-transit\"}" },
+        "url": "{{baseUrl}}/parcels/{{statusParcelId}}/status"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('booked advances to in-transit', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.status).to.eql('in-transit'); });"] }
+      }]
+    },
+    {
+      "name": "33b. Backward parcel status is rejected",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{agentToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"status\":\"booked\"}" },
+        "url": "{{baseUrl}}/parcels/{{statusParcelId}}/status"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('backward status returns 400', () => pm.response.to.have.status(400));"] }
+      }]
+    },
+    {
+      "name": "33c. In-transit parcel cannot be cancelled",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}", "type": "string" }] },
+        "url": "{{baseUrl}}/parcels/{{statusParcelId}}/cancel"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('non-booked parcel cancellation returns 400', () => pm.response.to.have.status(400));"] }
+      }]
+    },
+    {
+      "name": "34. Advance parcel to out-for-delivery",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{agentToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"status\":\"out-for-delivery\"}" },
+        "url": "{{baseUrl}}/parcels/{{statusParcelId}}/status"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('in-transit advances to out-for-delivery', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.status).to.eql('out-for-delivery'); });"] }
+      }]
+    },
+    {
+      "name": "35. Advance parcel to delivered",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{agentToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"status\":\"delivered\"}" },
+        "url": "{{baseUrl}}/parcels/{{statusParcelId}}/status"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('out-for-delivery advances to delivered', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.status).to.eql('delivered'); });"] }
+      }]
+    },
+    {
+      "name": "36. Invalid parcel ObjectId maps to 400",
+      "request": {
+        "method": "PATCH",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{agentToken}}", "type": "string" }] },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"status\":\"in-transit\"}" },
+        "url": "{{baseUrl}}/parcels/not-an-object-id/status"
+      },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('invalid ObjectId maps to 400 JSON', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().success).to.eql(false); pm.expect(pm.response.text()).not.to.include('stack'); });"] }
+      }]
+    },
+    {
+      "name": "37. Unknown route maps to structured 404",
+      "request": { "method": "GET", "url": "{{baseUrl}}/unknown-postman-route" },
+      "event": [{
+        "listen": "test",
+        "script": { "type": "text/javascript", "exec": ["pm.test('unknown route returns structured 404', () => { pm.response.to.have.status(404); pm.expect(pm.response.json().success).to.eql(false); pm.expect(pm.response.json().message).to.be.a('string'); });"] }
+      }]
+    }
+  ]
+}
