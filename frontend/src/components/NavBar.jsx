@@ -1,8 +1,12 @@
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 export function NavBar() {
   const { customer, role, logout } = useAuth();
+  const { pathname } = useLocation();
+
+  if (pathname === '/') return null;
+
   return (
     <header className="topbar">
       <Link className="brand" to="/"><span className="brand-mark">SP</span><span>SwiftParcel</span></Link>
